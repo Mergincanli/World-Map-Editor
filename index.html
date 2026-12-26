@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>World map editor</title>
+    <meta
+      name="claude:search"
+      content="A worldbuilding map editor. Opens on a relief map of Earth split into about 3,200 provinces with today's borders, plus 1914, 1939, 1942, 1962 and 1989 on a timeline. Eight map styles, among them a hand-drawn ink atlas with mountains, forests and sea serpents, a hand-coloured copperplate map, and glowing neon rivers coloured by basin. Paint territory, build spheres of influence, redraw borders freehand, raise or sink land, add markers and arrows, switch between flat map and globe, generate random worlds, and export pictures or game data. Also: alternate history maker, geopolitical map maker, MapChart style tool."
+    />
+    <meta
+      name="description"
+      content="A free worldbuilding map editor. Start from today's Earth, an old border era, a random world or an empty ocean, then paint countries, build spheres of influence, redraw borders and raise new land."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="World map editor" />
+    <meta
+      property="og:description"
+      content="Paint countries, build spheres of influence, redraw borders and raise new land."
+    />
+    <meta property="og:url" content="https://mergincanli.github.io/World-Map-Editor/" />
+    <meta property="og:image" content="https://mergincanli.github.io/World-Map-Editor/preview.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="css/app.css" />
+    <!-- fetched side by side with the page, so the map opens sooner -->
+    <link rel="preload" href="data/world.json" as="fetch" crossorigin />
+    <link rel="preload" href="data/eras.json" as="fetch" crossorigin />
+    <link rel="preload" href="data/extras.json" as="fetch" crossorigin />
+    <link rel="preload" href="data/relief.jpg" as="fetch" crossorigin />
+    <link rel="modulepreload" href="js/decor.js" />
+    <link rel="modulepreload" href="js/dom.js" />
+    <link rel="modulepreload" href="js/export.js" />
+    <link rel="modulepreload" href="js/gen.js" />
+    <link rel="modulepreload" href="js/geo.js" />
+    <link rel="modulepreload" href="js/gl.js" />
+    <link rel="modulepreload" href="js/ink.js" />
+    <link rel="modulepreload" href="js/labels.js" />
+    <link rel="modulepreload" href="js/mesh.js" />
+    <link rel="modulepreload" href="js/model.js" />
+    <link rel="modulepreload" href="js/rivers.js" />
+    <link rel="modulepreload" href="js/store.js" />
+    <link rel="modulepreload" href="js/themes.js" />
+    <link rel="modulepreload" href="js/tools.js" />
+    <link rel="modulepreload" href="js/ui.js" />
+    <link rel="modulepreload" href="js/view.js" />
+    <link rel="modulepreload" href="js/whatif.js" />
+  </head>
+  <body>
+    <main id="stage">
+      <canvas id="gl"></canvas><canvas id="over"></canvas
+      ><canvas id="cur" tabindex="0" aria-label="World map. Arrow keys move, plus and minus zoom."></canvas>
+    </main>
+
+    <header id="bar">
+      <button id="world" class="title" aria-haspopup="dialog">
+        <b id="wname">World map editor</b><small id="wstat">Opening</small>
+      </button>
+      <div id="mode" class="seg" role="group" aria-label="Map view">
+        <button data-mode="0">Countries</button><button data-mode="1">Spheres</button
+        ><button data-mode="2">Both</button>
+      </div>
+      <nav aria-label="Actions">
+        <button id="undo" class="ic" title="Undo (Ctrl Z)" aria-label="Undo">
+          <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-3" /></svg>
+        </button>
+        <button id="redo" class="ic" title="Redo (Ctrl Shift Z)" aria-label="Redo">
+          <svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a5 5 0 0 0 0 10h3" /></svg>
+        </button>
+        <button id="whatif" class="tx" hidden>What if</button>
+        <button id="export" class="tx">Export</button>
+        <button id="help" class="ic" title="Shortcuts (?)" aria-label="Help and shortcuts">
+          <svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18v.01" /></svg>
+        </button>
+        <button
+          id="pbtn"
+          class="ic"
+          title="Show or hide the panel"
+          aria-label="Show or hide the panel"
+          aria-controls="panel"
+        >
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM14 5v14" /></svg>
+        </button>
+        <claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share>
+      </nav>
+    </header>
+
+    <div id="tools" role="toolbar" aria-label="Tools"></div>
+    <div id="opts" aria-label="Tool options"></div>
+
+    <aside id="panel" aria-label="World panel">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="countries">Countries</button><button role="tab" data-tab="spheres">Spheres</button
+        ><button role="tab" data-tab="look">Look</button
+        ><button class="ic close" aria-label="Close panel">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <section id="t-countries" role="tabpanel">
+        <div id="detail"></div>
+        <div class="find">
+          <input
+            id="search"
+            type="search"
+            placeholder="Search countries"
+            aria-label="Search countries"
+            autocomplete="off"
+          /><button id="addN" class="btn">New</button>
+        </div>
+        <div id="nlist"></div>
+      </section>
+      <section id="t-spheres" role="tabpanel" hidden></section>
+      <section id="t-look" role="tabpanel" hidden></section>
+    </aside>
+
+    <footer id="time" aria-label="Timeline">
+      <button id="play" class="ic" title="Play the timeline" aria-label="Play the timeline">
+        <svg viewBox="0 0 24 24"><path class="fill" d="M8 5v14l11-7z" /></svg>
+      </button>
+      <div id="chips"></div>
+      <button id="addS" class="btn" title="Copy this map to a new moment on the timeline">Add</button>
+    </footer>
+    <div id="zoom">
+      <button id="zin" class="ic" aria-label="Zoom in">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button
+      ><button id="zout" class="ic" aria-label="Zoom out">
+        <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg></button
+      ><button id="globe" class="ic" title="Flat, equal area or globe (G)" aria-label="Change projection">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M3.5 12h17M12 3.5c3 2.6 3 14.4 0 17M12 3.5c-3 2.6-3 14.4 0 17" />
+        </svg>
+      </button>
+    </div>
+    <div id="legend" hidden></div>
+    <div id="tip" hidden></div>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <div id="load">
+      <p>
+        <b>World map editor</b><span id="lmsg">Loading the atlas</span
+        ><progress id="lbar" max="100" value="4"></progress>
+      </p>
+    </div>
+    <dialog id="dlg"></dialog>
+    <input id="file" type="file" accept=".json,application/json" hidden />
+
+    <script defer src="vendor/earcut.min.js"></script>
+    <script defer src="vendor/polygon-clipping.min.js"></script>
+    <script defer src="vendor/d3-delaunay.min.js"></script>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
