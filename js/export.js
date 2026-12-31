@@ -1,8 +1,9 @@
 // Pictures and data files made from the open world.
-import { M, stats, sphereOf } from './model.js';
+import { M, stats, sphereOf, scene } from './model.js';
 import { view } from './view.js';
 import { Q } from './geo.js';
 import { pct } from './dom.js';
+import { toned } from './tone.js';
 
 export const slug = s =>
   (s || 'world')
@@ -68,7 +69,18 @@ export function geojson() {
       },
     });
   }
-  return '{"type":"FeatureCollection","features":[\n' + f.map(x => JSON.stringify(x)).join(',\n') + '\n]}';
+  const { label, title, note } = scene(),
+    // everything GeoJSON has no place for, so importing the file brings the whole moment back
+    more = {
+      v: 1,
+      world: M.world.name,
+      base: M.world.base,
+      moment: { label, title, note },
+      nations: M.nations,
+      spheres: M.spheres,
+      marks: M.marks,
+    };
+  return `{"type":"FeatureCollection","world_map_editor":${JSON.stringify(more)},"features":[\n${f.map(x => JSON.stringify(x)).join(',\n')}\n]}`;
 }
 const idColor = i => {
   const v = (Math.imul(i + 1, 0x9e3779b1) >>> 8) & 0xffffff;
@@ -199,7 +211,7 @@ export async function picture(o, draw) {
     if (S.pen) frame(x, S, view.w, view.h);
     x.textBaseline = 'alphabetic';
     x.textAlign = 'left';
-    const rows = o.legend ? legendRows() : [];
+    const rows = o.legend ? legendRows(stats(), S.tone) : [];
     const pad = 18,
       H = (o.title ? 44 : 0) + (o.sub ? 24 : 0) + rows.length * 25 + (o.title || rows.length ? pad * 1.6 : 0);
     if (H) {
@@ -257,9 +269,11 @@ export async function picture(o, draw) {
   } // the screen is back to normal before the slow part
   return blobOf(c);
 }
-export function legendRows(s = stats()) {
+export function legendRows(s = stats(), tone) {
   return M.spheres
-    .map((q, i) => (q && s.sphere[i] ? [q.name, q.color, pct(s.sphere[i] / s.land) + ' of land', s.sphere[i]] : null))
+    .map((q, i) =>
+      q && s.sphere[i] ? [q.name, toned(q.color, tone), pct(s.sphere[i] / s.land) + ' of land', s.sphere[i]] : null,
+    )
     .filter(Boolean)
     .sort((a, b) => b[3] - a[3])
     .slice(0, 10);

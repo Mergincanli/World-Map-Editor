@@ -5,7 +5,7 @@
     <title>World map editor</title>
     <meta
       name="claude:search"
-      content="A worldbuilding map editor. Opens on a relief map of Earth split into about 3,200 provinces with today's borders, plus 1914, 1939, 1942, 1962 and 1989 on a timeline. Eight map styles, among them a hand-drawn ink atlas with mountains, forests and sea serpents, a hand-coloured copperplate map, and glowing neon rivers coloured by basin. Paint territory, build spheres of influence, redraw borders freehand, raise or sink land, add markers and arrows, switch between flat map and globe, generate random worlds, and export pictures or game data. Also: alternate history maker, geopolitical map maker, MapChart style tool."
+      content="A worldbuilding map editor. Opens on a relief map of Earth split into about 3,200 provinces with today's borders, plus 1914, 1939, 1942, 1962 and 1989 on a timeline. Nine map styles, among them Kaiser, a dark clean strategy game look, a hand-drawn ink atlas with mountains, forests and sea serpents, a hand-coloured copperplate map, and glowing neon rivers coloured by basin. Paint territory, build spheres of influence, redraw borders freehand, raise or sink land, add markers and arrows, switch between flat map and globe, generate random worlds, export pictures or game data, and import world files or GeoJSON maps. Also: alternate history maker, geopolitical map maker, MapChart style tool."
     />
     <meta
       name="description"
@@ -34,6 +34,7 @@
     <link rel="modulepreload" href="js/gen.js" />
     <link rel="modulepreload" href="js/geo.js" />
     <link rel="modulepreload" href="js/gl.js" />
+    <link rel="modulepreload" href="js/import.js" />
     <link rel="modulepreload" href="js/ink.js" />
     <link rel="modulepreload" href="js/labels.js" />
     <link rel="modulepreload" href="js/mesh.js" />
@@ -41,6 +42,7 @@
     <link rel="modulepreload" href="js/rivers.js" />
     <link rel="modulepreload" href="js/store.js" />
     <link rel="modulepreload" href="js/themes.js" />
+    <link rel="modulepreload" href="js/tone.js" />
     <link rel="modulepreload" href="js/tools.js" />
     <link rel="modulepreload" href="js/ui.js" />
     <link rel="modulepreload" href="js/view.js" />
@@ -68,6 +70,7 @@
           <svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a5 5 0 0 0 0 10h3" /></svg>
         </button>
         <button id="whatif" class="tx" hidden>What if</button>
+        <button id="import" class="tx">Import</button>
         <button id="export" class="tx">Export</button>
         <button id="help" class="ic" title="Shortcuts (?)" aria-label="Help and shortcuts">
           <svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18v.01" /></svg>
@@ -119,6 +122,7 @@
       </button>
       <div id="chips"></div>
       <button id="addS" class="btn" title="Copy this map to a new moment on the timeline">Add</button>
+      <button id="delS" class="btn" title="Remove this moment from the timeline">Remove</button>
     </footer>
     <div id="zoom">
       <button id="zin" class="ic" aria-label="Zoom in">
@@ -142,7 +146,7 @@
       </p>
     </div>
     <dialog id="dlg"></dialog>
-    <input id="file" type="file" accept=".json,application/json" hidden />
+    <input id="file" type="file" accept=".json,.geojson,application/json,application/geo+json" hidden />
 
     <script defer src="vendor/earcut.min.js"></script>
     <script defer src="vendor/polygon-clipping.min.js"></script>

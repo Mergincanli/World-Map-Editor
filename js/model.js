@@ -1,5 +1,6 @@
 // The open world: who owns each province, spheres, markers, scenes on the timeline, undo.
 import { Mesh } from './mesh.js';
+import { toned } from './tone.js';
 import { cut, seaFaces, polysAreaKm2, repPoint, inPolys, polysBBox, ringArea, Q } from './geo.js';
 
 export const LEVELS = ['', 'Soft', 'Strong', 'Firm'];
@@ -111,7 +112,7 @@ export function redo() {
 }
 
 /* ---------- countries and spheres ---------- */
-const PAL = [
+export const PAL = [
   '#c98276',
   '#d39a63',
   '#d8b863',
@@ -459,6 +460,15 @@ export function pack() {
     c: [...M.custom].map(([id, g]) => (g ? [id, g.name, g.iso, packPolys(g.polys)] : [id])),
   };
 }
+export const packMoment = d => ({
+  v: 1,
+  o: rle(d.owner, d.owner.length),
+  ov: rle(d.ov, d.ov.length),
+  n: d.n,
+  s: d.s,
+  m: d.m,
+  c: d.c.map(([id, name, iso, polys]) => (polys ? [id, name, iso, packPolys(polys)] : [id])),
+});
 export function presetData(id) {
   const e = M.eras.find(x => x.id === id),
     sid = new Map(e.spheres.map((s, i) => [s.id, i + 1]));
@@ -555,7 +565,7 @@ export function setBase(W) {
 const prov = new Uint16Array(65536 * 4),
   nat = new Uint8Array(4096 * 4),
   sph = new Uint8Array(1024);
-export function gpuState(hover) {
+export function gpuState(hover, tone) {
   const { nations, owner, ov, sel } = M,
     n = M.mesh.provs.length;
   for (let i = 0; i < n; i++) {
@@ -577,14 +587,14 @@ export function gpuState(hover) {
     prov[k + 2] = N && N.s2 && v !== 1 && N.s2 !== s ? N.s2 | ((N.l2 || 2) << 8) : 0;
     prov[k + 3] = (o && o === sel ? 1 : 0) | (o && o === hover ? 2 : 0);
   }
-  colors(nat, nations);
-  colors(sph, M.spheres);
+  colors(nat, nations, tone);
+  colors(sph, M.spheres, tone);
   return { prov: [prov, n], nat: [nat, nations.length], sph: [sph, M.spheres.length] };
 }
-function colors(a, list) {
+function colors(a, list, tone) {
   list.forEach((x, i) => {
     if (!x) return;
-    const v = parseInt(x.color.slice(1), 16);
+    const v = parseInt(toned(x.color, tone).slice(1), 16);
     a[i * 4] = v >> 16;
     a[i * 4 + 1] = (v >> 8) & 255;
     a[i * 4 + 2] = v & 255;

@@ -24,6 +24,7 @@ import { drawLabels, drawMarks, staleLabels, forgetText } from './labels.js';
 import { generate, populate, reliefCanvas } from './gen.js';
 import { T, bind, animate, drawCursor, hasCursor, setTool, cursor, pickAt, stopMotion } from './tools.js';
 import * as store from './store.js';
+import { fits, toMoment } from './import.js';
 import { picture } from './export.js';
 import { initUI } from './ui.js';
 import { decodeRivers, segments, drain, toLines, hash } from './rivers.js';
@@ -226,7 +227,7 @@ function frame(t) {
       k.add('hover');
     }
   }
-  if (k.has('state') || k.has('hover')) upload('', gpuState(hoverNation()));
+  if (k.has('state') || k.has('hover')) upload('', gpuState(hoverNation(), theme().tone));
   if (fade < 1) {
     fade = Math.min(1, (t - fadeT) / 380);
     k.add('comp');
@@ -347,7 +348,7 @@ export const app = {
       [view.lon, view.lat] = c;
       view.clampView();
     }
-    inv('cam', 'over', 'comp');
+    inv('state', 'cam', 'over', 'comp'); // state: every style tones the colours its own way
     ui.refresh('look');
   },
   goto(id) {
@@ -394,10 +395,52 @@ export const app = {
   },
   openWorld,
   newWorld,
+  // shapes from a file: a new moment when they belong to the open world, otherwise a world of their own
+  shapesFit: shapes => fits(shapes, M.base),
+  addShapes(shapes) {
+    blend(() => addScene({ ...momentOf(shapes), after: M.world.cur, data: toMoment(shapes, M.base) }));
+    return scene();
+  },
+  async openShapes(shapes) {
+    const was = shapes.extra?.base,
+      random = shapes.ours && was?.type === 'random' && generate(was).provs;
+    let base = { type: 'blank' },
+      from = [];
+    if (shapes.ours && fits(shapes, EARTH.provs)) [base, from] = [{ type: 'earth' }, EARTH.provs];
+    else if (random && fits(shapes, random)) [base, from] = [was, random];
+    const w = {
+      id: uid(),
+      name: String(shapes.extra?.world || shapes.title || 'Imported map').slice(0, 60),
+      base,
+      cur: null,
+      scenes: [{ id: uid(), ...momentOf(shapes), data: toMoment(shapes, from) }],
+    };
+    await openWorld(w);
+    M.dirty = true;
+    emit('saved');
+    flyShapes();
+    return w;
+  },
+  flyShapes,
   store,
 };
+const momentOf = ({ extra, title }) => {
+  const m = extra?.moment || {};
+  return {
+    label: String(m.label || title.match(/\b\d{3,4}\b/)?.[0] || 'New').slice(0, 14),
+    title: String(m.title || title || 'Imported map').slice(0, 70),
+    note: String(m.note || ''),
+    edited: true,
+  };
+};
+// an imported region can be small, so show all of it
+function flyShapes() {
+  if (M.world.base.type !== 'blank') return;
+  const b = bboxOf(M.mesh.provs.filter(p => p?.polys).map(p => p.id));
+  if (b && b[2] - b[0] < 200) flyBox(b);
+}
 function blend(f) {
-  upload('0', gpuState(0));
+  upload('0', gpuState(0, theme().tone));
   f();
   fade = 0;
   fadeT = performance.now();
@@ -413,7 +456,7 @@ function coastNow() {
   const raised = [];
   let key = loadedBase;
   for (const [id, g] of M.custom) {
-    if (g && g.iso !== 'NEW') continue; // a border drawn over old land leaves the coast alone
+    if (g && g.iso !== 'NEW' && g.iso !== 'IMP') continue; // a border drawn over old land leaves the coast alone
     const p = M.mesh.provs[id];
     if (p?.polys) raised.push(p);
     key += '|' + id + ':' + (p?.polys ? p.bbox + ',' + p.area : '');
@@ -909,11 +952,11 @@ async function start(hot) {
     }
     addEventListener('resize', resize);
     new MutationObserver(() => {
-      inv('cam', 'over');
+      inv('state', 'cam', 'over');
       ui.refresh('look');
     }).observe(document.documentElement, { attributeFilter: ['data-theme'] });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-      inv('cam', 'over');
+      inv('state', 'cam', 'over');
       ui.refresh('look');
     });
     addEventListener('visibilitychange', () => {

@@ -126,7 +126,7 @@ precision highp float;out vec2 vUv;void main(){vUv=vec2(float((gl_VertexID<<1)&2
 const FS_C = `#version 300 es
 precision highp float;precision highp int;in vec2 vUv;out vec4 o;
 uniform sampler2D uId,uNear,uFar,uRelief,uNat,uNat0,uSph,uSph0,uInkT;uniform highp usampler2D uProv,uProv0;
-uniform int uProj,uMode,uGrat,uHoverP;uniform vec2 uHalf,uCp,uLat0;uniform float uK,uLon0,uDpr,uRn,uFade,uPxDeg,uReliefAmt,uPaper,uGlow,uTint,uProvLine,uWaves,uPlain,uHatch,uLineW,uWash,uPen,uAged,uHatchLen;uniform vec4 uLeaf,uRock;uniform vec3 uStain;
+uniform int uProj,uMode,uGrat,uHoverP;uniform vec2 uHalf,uCp,uLat0;uniform float uK,uLon0,uDpr,uRn,uFade,uPxDeg,uReliefAmt,uPaper,uGlow,uTint,uProvLine,uWaves,uPlain,uHatch,uLineW,uWash,uPen,uAged,uHatchLen,uBand,uShelf,uPale;uniform vec4 uLeaf,uRock,uProvInk;uniform vec3 uStain;
 uniform vec3 uSea,uShoal,uLand,uFree,uInk,uCoast,uSel;
 const float RAD=0.017453292519943295,PI=3.141592653589793;
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -145,7 +145,7 @@ vec3 paint(highp usampler2D tp,sampler2D tn,sampler2D ts,uint id,float gN,float 
   uvec4 s=st(tp,id);vec3 base=s.r==0u?uFree:nat(tn,s.r);uint A=s.g&255u,B=s.b&255u;
   float la=float(s.g>>8u)/3.,lb=float(s.b>>8u)/3.;vec3 sa=texelFetch(ts,ivec2(int(A),0),0).rgb,sb=texelFetch(ts,ivec2(int(B),0),0).rgb;
   vec3 c;
-  if(uMode==0){float e=uPlain>.5?1.:gN;c=mix(base,uLand,uPaper*(1.-e*uGlow));if(s.r!=0u)c=mix(c,base*mix(1.,.82,e),e*e*uTint);}
+  if(uMode==0){float e=uPlain>.5?1.:gN;if(uBand>0.)e=1.-smoothstep(uBand*.4,uBand,26.*(1.-gN)*(1.-gN));c=mix(base,uLand,uPaper*(1.-e*uGlow));if(s.r!=0u)c=mix(c,base*mix(1.,.82,e),e*e*uTint);}
   else{
     vec3 neutral=mix(uFree,base,.1);
     vec3 ca=A==0u?neutral:mix(neutral,sa,mix(.3,.86,la)*mix(.82,1.,gS)),cb=B==0u?ca:mix(neutral,sb,mix(.3,.86,lb));
@@ -160,6 +160,12 @@ float pen(vec2 q,float k,float dd,float reach){
   float e=log2(k/2.5),f=fract(e),s=exp2(-floor(e)),h=s*k,a=0.;q/=s;q.y+=(noise(q*vec2(.16,.4))-.5)*.35;
   for(int n=0;n<2;n++){float i=n==0?floor(q.y+.5):floor(q.y)+.5,on=n==0?1.:smoothstep(.15,.85,f),r=noise(vec2(q.x*.13+i*17.7,i*3.1)),l=reach*(.22+.78*r*r);a=max(a,(1.-smoothstep(.2,.95,abs(q.y-i)*h))*smoothstep(l,l*.6,dd)*on*(.62+.38*hash(vec2(i,3.))));}
   return a;}
+vec3 landAt(uint id,float gN,float gS){vec3 c=paint(uProv,uNat,uSph,id,gN,gS);return uFade<1.?mix(paint(uProv0,uNat0,uSph0,id,gN,gS),c,uFade):c;}
+vec3 seaAt(float g,bool lake){
+  if(uShelf<=0.||lake)return mix(uSea,uShoal,lake?.55:g*g*.85);
+  float dd=26.*(1.-g)*(1.-g),r=uShelf; // shallow water in soft steps, as printed atlases draw it
+  return mix(uSea,uShoal,(1.-smoothstep(r*.28-.7,r*.28+.7,dd))*.42+(1.-smoothstep(r*.62-.9,r*.62+.9,dd))*.3+(1.-smoothstep(r-1.2,r+1.2,dd))*.22);}
+vec3 lit(vec3 c,float s){return s<0.?c*mix(vec3(1.),vec3(.6,.6,.68),-s):mix(c,min(c*1.25+.05,1.),s*.6);}
 void main(){
   vec2 p=(vUv*2.-1.)*uHalf;ivec2 px=ivec2(gl_FragCoord.xy);vec3 ll=inv(p);
   vec4 idc=texelFetch(uId,px,0),nr=texelFetch(uNear,px,0),fr=texture(uFar,vUv);
@@ -170,27 +176,28 @@ void main(){
   vec3 c;float shade=0.;vec4 ink=uPen>0.?texelFetch(uInkT,px,0):vec4(0.);vec2 wq=uProj==2?ll.xy:p/uK+uCp+vec2(uProj==0?uLon0:0.,0.);float wk=uK/uDpr;
   if(uReliefAmt>0.){vec2 uv=vec2(ll.x/(2.*PI)+.5,.5-ll.y/PI);float px1=max(1.,4096./360./uPxDeg);float lod=log2(px1);float e=1./4096.*max(1.,px1);
     float hx=textureLod(uRelief,uv+vec2(e,0.),lod).r-textureLod(uRelief,uv-vec2(e,0.),lod).r,hy=textureLod(uRelief,uv+vec2(0.,2.*e),lod).r-textureLod(uRelief,uv-vec2(0.,2.*e),lod).r;
-    shade=clamp((hx*.75+hy*.75)*(land?7.:0.)*mix(1.,.45,smoothstep(20.,90.,uPxDeg)),-1.,1.)*uReliefAmt;}
+    shade=clamp((hx*.75+hy*.75)*(land||fr.b>.8?7.:0.)*mix(1.,.45,smoothstep(20.,90.,uPxDeg)),-1.,1.)*uReliefAmt;}
+  float gN=max(fr.r,0.),gS=max(fr.g,0.),w=uLineW*(uPen>0.?1.:mix(.72,1.,smoothstep(3.,12.,uPxDeg)));uvec4 s=land?st(uProv,id):uvec4(0u);
+  shade/=1.+abs(shade)*.6;c=land?lit(landAt(id,gN,gS),shade):seaAt(fr.b,lake);
+  float edge=min(d.r,uMode==0?d.b:min(d.b,d.g))*uDpr; // colours meet halfway through a pixel instead of in steps
+  if(uPen<.5&&edge<.8){vec3 sum=vec3(0.);float n=0.;
+    for(int i=0;i<4;i++){vec4 t=texelFetch(uId,px+ivec2(i==0?1:i==1?-1:0,i==2?1:i==3?-1:0),0);uint q=uint(t.r*255.+.5)|(uint(t.g*255.+.5)<<8u);bool L=t.b>.5&&q<65534u;
+      if(L!=land||(L&&st(uProv,q).rgb!=s.rgb)){sum+=L?lit(landAt(q,1.,1.),shade):seaAt(1.,t.b>.5);n+=1.;}}
+    if(n>0.)c=mix(c,sum/n,clamp(.5-edge*.62,0.,.5));}
   if(land){
-    float gN=max(fr.r,0.),gS=max(fr.g,0.);
-    c=paint(uProv,uNat,uSph,id,gN,gS);
-    if(uFade<1.)c=mix(paint(uProv0,uNat0,uSph0,id,gN,gS),c,uFade);
-    c*=1.+shade*.55;
-    uvec4 s=st(uProv,id);
-    float lineP=(1.-smoothstep(.25,1.05,d.a))*uProvLine;c=mix(c,uInk,lineP*(uPen==1.?0.:.34));
-    float w=uLineW;
-    if(uMode!=0){float ls=1.-smoothstep(1.2*w,2.1*w,d.g);uint A=s.g&255u;vec3 sc=A==0u?uInk:texelFetch(uSph,ivec2(int(A),0),0).rgb*.62;c=mix(c,A==0u?mix(c,uInk,.5):sc,ls);
+    float lineP=(1.-smoothstep(.25,1.05,d.a))*uProvLine;c=mix(c,uProvInk.rgb,lineP*uProvInk.a);
+    if(uMode!=0){float ls=1.-smoothstep(1.2*w,2.1*w,d.g);uint A=s.g&255u;vec3 sc=A==0u||uPale>.5?uInk:texelFetch(uSph,ivec2(int(A),0),0).rgb*.62;c=mix(c,A==0u?mix(c,uInk,.5):sc,ls);
       float ln=1.-smoothstep(.45*w,1.25*w,d.r);c=mix(c,A==0u?uInk:sc,ln*.62);}
     else if(uPen!=1.){float ln=1.-smoothstep(.55*w,1.35*w,d.r);c=mix(c,uInk,ln*.78);}
     if((s.a&1u)!=0u){float e=max(1.-smoothstep(1.6,2.8,min(d.r,d.b)),0.);c=mix(c*1.05,uSel,e);}
     if((s.a&2u)!=0u)c=mix(c,vec3(1.),.13);
     if(int(id)==uHoverP)c=mix(c,vec3(1.),.2);
-    if(uPen<.5){float lc=1.-smoothstep(.35,1.15,d.b);c=mix(c,uCoast,lc*.85);}
+    if(uPen<.5){float lc=1.-smoothstep(.35*w,1.15*w,d.b);c=mix(c,uCoast,lc*.85);}
   }else{
-    float g=fr.b;c=mix(uSea,uShoal,lake?.55:g*g*.85);
+    float g=fr.b;
     if(uWaves>.5&&!lake){float dd=26.*(1.-g)*(1.-g);for(int i=1;i<4;i++){float q=float(i)*float(i)*1.5+1.8*float(i);c=mix(c,uCoast,(1.-smoothstep(.2,.9,abs(dd-q)))*.34/float(i));}}
     if(uGrat>0){float stp=uPxDeg<9.?15.:uPxDeg<30.?5.:uPxDeg<110.?1.:.25;vec2 gd=ll.xy/RAD/stp;vec2 f=abs(fract(gd+.5)-.5)*stp*uPxDeg;f.x*=uProj==0?1.:cos(ll.y);if(uProj==0)f.y/=max(.1,cos(ll.y));float l=1.-smoothstep(.2,1.1,min(f.x,f.y));c=mix(c,uShoal,l*.4);}
-    if(uPen<.5){float lc=1.-smoothstep(.35,1.15,d.b);c=mix(c,uCoast,lc*.85);}
+    if(uPen<.5){float lc=1.-smoothstep(.35*w,1.15*w,d.b);c=mix(c,uCoast,lc*.85);}
   }
   if(uPen>0.){
     float st=cloud(wq,wk/210.);c=mix(c,uStain,smoothstep(.5,.92,st)*uAged*.55);c*=1.-uAged*.1*smoothstep(.45,.1,st);
@@ -878,6 +885,10 @@ export class Renderer {
     gl.uniform4f(u.uLeaf, ...rgb(S.leaf?.[0] || S.land), S.leaf?.[1] || 0);
     gl.uniform4f(u.uRock, ...rgb(S.rock?.[0] || S.land), S.rock?.[1] || 0);
     gl.uniform1f(u.uProvLine, this.provLine(o));
+    gl.uniform4f(u.uProvInk, ...rgb(S.prov?.[0] || S.ink), S.prov?.[1] ?? (S.pen === 1 ? 0 : 0.34));
+    gl.uniform1f(u.uPale, S.pale ? 1 : 0); // borders in light ink on dark land
+    gl.uniform1f(u.uBand, (S.band || 0) * Math.min(1, 0.4 + view.pxPerDeg / 30));
+    gl.uniform1f(u.uShelf, (S.shelf || 0) * Math.min(1, 0.4 + view.pxPerDeg / 30));
     for (const k of ['Sea', 'Shoal', 'Land', 'Free', 'Ink', 'Coast', 'Sel'])
       gl.uniform3fv(u['u' + k], rgb(S[k.toLowerCase()]));
     gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -249,6 +249,177 @@ function layout(name, ids, font, [scale, track]) {
   return H && A && H.s > A.s * (slim < 3.2 ? 0.5 : 0.82) ? H : A || H;
 }
 
+/* ---------- names on straight lines ---------- */
+// Every way to break a name over up to four lines, the shortest widest line for each count.
+function breaks(words, G, track) {
+  const width = (a, b) => {
+      let w = 0,
+        n = 0;
+      for (let i = a; i < b; i++) {
+        w += G[i].total;
+        n += G[i].length;
+      }
+      return w + (b - a - 1) * 0.3 + (n + b - a - 2) * track;
+    },
+    out = [];
+  for (let k = 1; k <= Math.min(4, words.length); k++) {
+    let best = null;
+    const go = (from, left, lines, w) => {
+      if (best && w >= best.w) return;
+      if (left === 1) {
+        const l = width(from, words.length);
+        if (!best || Math.max(w, l) < best.w)
+          best = { w: Math.max(w, l), lines: [...lines, words.slice(from).join(' ')] };
+        return;
+      }
+      for (let i = from + 1; i <= words.length - left + 1; i++)
+        go(i, left - 1, [...lines, words.slice(from, i).join(' ')], Math.max(w, width(from, i)));
+    };
+    go(0, k, [], 0);
+    out.push(best);
+  }
+  return out;
+}
+const ROWS = 24,
+  LEAD = 1.06; // line height
+// The largest level block of text that sits inside a country, near its middle.
+function level(name, ids, font, track) {
+  const mercator = view.proj === 0,
+    up = v => (mercator ? view.mercY(v) : v * RAD),
+    down = y => (mercator ? (2 * Math.atan(Math.exp(y)) - Math.PI / 2) / RAD : y / RAD);
+  let y0 = Infinity,
+    y1 = -Infinity,
+    east = 0,
+    west = 0,
+    cx = 0,
+    cy = 0,
+    area = 0;
+  for (const id of ids) {
+    const p = M.mesh.provs[id];
+    y0 = Math.min(y0, p.bbox[1]);
+    y1 = Math.max(y1, p.bbox[3]);
+    if (p.cx > 90) east += p.area;
+    else if (p.cx < -90) west += p.area;
+  }
+  const over = east && west ? (east >= west ? 360 * Q : -360 * Q) : 0, // lands on both sides of the date line
+    turn = x => ((over > 0 && x < 0) || (over < 0 && x > 0) ? x + over : x);
+  for (const id of ids) {
+    const p = M.mesh.provs[id];
+    cx += (turn(p.cx * Q) / Q) * p.area;
+    cy += p.cy * p.area;
+    area += p.area;
+  }
+  cx /= area;
+  cy /= area;
+  const wide = RAD * (mercator ? 1 : Math.cos(cy * RAD)),
+    a = up(Math.max(-84, y0 / Q)),
+    b = up(Math.min(84, y1 / Q)),
+    step = (b - a) / ROWS,
+    lat = Array.from({ length: ROWS }, (_, i) => down(a + (i + 0.5) * step) * Q),
+    cuts = lat.map(() => []);
+  for (const id of ids)
+    for (const poly of M.mesh.provs[id].polys)
+      for (const r of poly)
+        for (let i = 0, n = r.length; i < n; i += 2) {
+          const j = (i + 2) % n,
+            ya = r[i + 1],
+            yb = r[j + 1],
+            lo = Math.min(ya, yb),
+            hi = Math.max(ya, yb);
+          if (lo === hi || hi < lat[0] || lo > lat[ROWS - 1]) continue;
+          let k = 0,
+            e = ROWS;
+          while (k < e) {
+            const m = (k + e) >> 1;
+            if (lat[m] < lo) k = m + 1;
+            else e = m;
+          }
+          for (; k < ROWS && lat[k] < hi; k++)
+            cuts[k].push(turn(r[i] + ((r[j] - r[i]) * (lat[k] - ya)) / (yb - ya)) * (wide / Q));
+        }
+  const joint = (step || 1) * 0.6, // narrow water does not break a line of text
+    spans = cuts.map(c => {
+      c.sort((p, q) => p - q);
+      const o = [];
+      for (let i = 0; i + 1 < c.length; i += 2)
+        if (o.length && c[i] - o.at(-1)[1] < joint) o.at(-1)[1] = c[i + 1];
+        else o.push([c[i], c[i + 1]]);
+      return o;
+    });
+  const words = name.split(/\s+/).filter(Boolean),
+    G = words.map(w => glyphs(w, font)),
+    mx = cx * wide,
+    my = up(Math.max(-84, Math.min(84, cy)));
+  const find = (w, h, s) => {
+    // the place for a block this large that lies closest to the middle
+    const rows = Math.max(1, Math.min(ROWS, Math.round((s * h) / step)));
+    let best = null;
+    for (let r = 0; r + rows <= ROWS; r++) {
+      let fit = spans[r];
+      for (let i = 1; i < rows && fit.length; i++) {
+        const next = [];
+        for (const p of fit)
+          for (const q of spans[r + i]) {
+            const lo = Math.max(p[0], q[0]),
+              hi = Math.min(p[1], q[1]);
+            if (hi > lo) next.push([lo, hi]);
+          }
+        fit = next;
+      }
+      for (const [lo, hi] of fit) {
+        if (hi - lo < s * w) continue;
+        const x = Math.max(lo + (s * w) / 2, Math.min(hi - (s * w) / 2, mx)),
+          y = a + (r + rows / 2) * step,
+          d = Math.hypot(x - mx, y - my) + Math.abs((lo + hi) / 2 - x) * 0.5;
+        if (!best || d < best.d) best = { x: x * 0.6 + ((lo + hi) / 2) * 0.4, y, d };
+      }
+    }
+    return best;
+  };
+  let pick = null;
+  breaks(words, G, track).forEach(({ w, lines }, k) => {
+    const h = lines.length * LEAD;
+    let lo = 0,
+      hi = Math.min(((b - a) * 1.2) / h, (8 * Math.sqrt(area)) / 6371 / w);
+    for (let i = 0; i < 9; i++) {
+      const m = (lo + hi) / 2;
+      if (find(w, h, m)) lo = m;
+      else hi = m;
+    }
+    const score = lo * [1, 0.95, 0.86, 0.78][k];
+    if (lo && (!pick || score > pick.score)) pick = { score, s: lo, w, h, lines };
+  });
+  if (!pick) return null;
+  // a little smaller than it could be, but never lost inside a narrow country
+  const roomy = Math.sqrt(area) / 6371 / (mercator ? Math.cos(Math.max(-75, Math.min(75, cy)) * RAD) : 1),
+    s = Math.max(pick.s * 0.74, Math.min(pick.s * 1.7, (roomy * 0.62) / pick.w)),
+    c = find(pick.w, pick.h, pick.s * 0.9) || { x: mx, y: my };
+  let lon = c.x / wide;
+  if (lon > 180) lon -= 360;
+  else if (lon < -180) lon += 360;
+  return { at: [lon, down(c.y)], s, w: pick.w, lines: pick.lines };
+}
+const canTrack = 'letterSpacing' in mctx;
+function drawLevel(ctx, l, p, size, st) {
+  const lead = size * LEAD,
+    write = () =>
+      l.lines.forEach((t, i) => {
+        const y = p[1] + (i - (l.lines.length - 1) / 2) * lead + size * 0.06;
+        ctx.fillText(t, p[0] + (canTrack ? (st.track * size) / 2 : 0), y);
+      });
+  ctx.font = st.font.replace('$', size + 'px');
+  if (canTrack) ctx.letterSpacing = st.track * size + 'px';
+  ctx.shadowColor = st.halo;
+  ctx.shadowBlur = Math.min(26, size * 0.7) * view.dpr;
+  write();
+  write();
+  ctx.shadowBlur = Math.min(5, size * 0.16) * view.dpr;
+  write();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  if (canTrack) ctx.letterSpacing = '0px';
+}
+
 const abroad = (path, o) =>
   path.filter(q => {
     const lon = ((((q[0] + 180) % 360) + 360) % 360) - 180,
@@ -257,8 +428,8 @@ const abroad = (path, o) =>
   }).length > 2; // a name that would run across a neighbour stays on the biggest part
 const upper = s => s.toLocaleUpperCase('en');
 export function relayout(st) {
-  const { font, spread = [1, 0.75] } = st,
-    key = [view.proj === 0, font, spread].join('|');
+  const { font, spread = [1, 0.75], flat, track } = st,
+    key = [view.proj === 0, font, flat ? track : spread].join('|');
   if (!stale && laidFor === key) return;
   stale = false;
   laidFor = key;
@@ -281,7 +452,7 @@ export function relayout(st) {
       area += M.mesh.provs[i].area;
     }
     const k = [key, name, ids.length, h, Math.round(area)].join('|'),
-      L = laid.get(k) || place(o, upper(name), ids, font, spread);
+      L = laid.get(k) || place(o, upper(name), ids, font, spread, flat && track);
     laid.delete(k);
     laid.set(k, L); // the latest go last, so the first is the one to drop
     layouts.set(o, L);
@@ -291,13 +462,13 @@ export function relayout(st) {
     laid.delete(k);
   }
 }
-function place(o, name, ids, font, spread) {
+function place(o, name, ids, font, spread, track) {
   const cs = clusters(ids),
     L = [];
   for (const c of cs) {
     if (L.length && (c.a < Math.max(25000, cs[0].a * 0.012) || L.length > 14)) break;
-    let l = layout(name, c.g, font, spread);
-    if (l && c.main.length < c.g.length && abroad(l.path, o)) l = layout(name, c.main, font, spread) || l;
+    let l = track ? level(name, c.main, font, track) : layout(name, c.g, font, spread);
+    if (l?.path && c.main.length < c.g.length && abroad(l.path, o)) l = layout(name, c.main, font, spread) || l;
     if (l) {
       l.main = !L.length;
       l.area = c.a;
@@ -371,6 +542,9 @@ export function drawLabels(ctx, st, o) {
       const words = n.split(' '),
         lines =
           words.length > 1 && r > 0 ? words : words.length > 2 ? [words.slice(0, -1).join(' '), words.at(-1)] : words;
+      // a name wider or taller than its sea would run over the coast
+      if (r && Math.max(lines.length * sz * 1.05, ...lines.map(l => ctx.measureText(l).width)) > a * ppd * 0.95)
+        continue;
       ctx.globalAlpha = st.pen ? 1 : 0.85;
       lines.forEach((l, i) => {
         const y = p[1] + (i - (lines.length - 1) / 2) * sz * 1.05;
@@ -389,7 +563,8 @@ export function drawLabels(ctx, st, o) {
     const L = [];
     for (const [k, ls] of layouts)
       for (const l of ls) {
-        const size = l.s * view.k * o.labelScale;
+        let size = l.s * view.k * o.labelScale;
+        if (l.at && size > 24) size = 24 * (size / 24) ** 0.72; // large lands keep modest names
         if (size < 7.5) {
           if (!l.main || size < 3.4 || ppd < 11) continue;
         }
@@ -398,13 +573,13 @@ export function drawLabels(ctx, st, o) {
     L.sort((a, b) => b[2] - a[2]);
     ctx.font = '';
     for (const [k, l, s0] of L) {
-      const c = l.path[6],
+      const c = l.at || l.path[6],
         pc = view.project(c[0], c[1]);
       if (!pc[2] || (view.proj === 2 && Math.hypot(pc[0] - W / 2, pc[1] - H / 2) > view.k * 0.9)) continue;
-      const ext = s0 * (l.G.total + l.gap * l.G.length);
+      const ext = s0 * (l.at ? l.w : l.G.total + l.gap * l.G.length);
       if (pc[0] < -ext || pc[0] > W + ext || pc[1] < -ext || pc[1] > H + ext) continue;
-      const small = s0 < 10.5,
-        size = small ? 11 : Math.min(s0, 120),
+      const small = s0 < 10.5 && !l.at,
+        size = small ? 11 : Math.min(l.at ? Math.max(s0, 12.5) : s0, 120),
         fade = s0 > 80 ? Math.max(0.12, 1 - (s0 - 80) / 160) : 1;
       const N = M.nations[k];
       ctx.globalAlpha = fade;
@@ -420,6 +595,14 @@ export function drawLabels(ctx, st, o) {
         ctx.lineWidth = 3;
         ctx.strokeText(N.name, pc[0], pc[1]);
         ctx.fillText(N.name, pc[0], pc[1]);
+        continue;
+      }
+      if (l.at) {
+        const hw = (l.w * size) / 2 + 3,
+          hh = (l.lines.length * size * LEAD) / 2;
+        if (hit(pc[0] - hw, pc[1] - hh, hw * 2, hh * 2)) continue;
+        boxes.push([pc[0] - hw, pc[1] - hh, pc[0] + hw, pc[1] + hh]);
+        drawLevel(ctx, l, pc, size, st);
         continue;
       }
       const px = l.path.map(q => view.project(q[0], q[1]));
@@ -452,7 +635,7 @@ export function drawLabels(ctx, st, o) {
     ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  if (o.layers.cities && o.cities && ppd > 11) {
+  if (o.layers.cities && o.cities && ppd > (st.cities || 11)) {
     const max = ppd < 16 ? 0 : ppd < 28 ? 2 : ppd < 55 ? 4 : ppd < 90 ? 5 : 7;
     ctx.textAlign = 'left';
     ctx.font = st.smallFont.replace('$', '12.5px');

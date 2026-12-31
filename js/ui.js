@@ -21,7 +21,9 @@ import {
 import { T, TOOLS, setTool, zoomBy } from './tools.js';
 import { PINS } from './labels.js';
 import { THEMES } from './themes.js';
-import { status, checkImport } from './store.js';
+import { status } from './store.js';
+import { readFile } from './import.js';
+import { toned } from './tone.js';
 import { slug, saveFile, geojson, provinceMap, legendRows } from './export.js';
 import * as whatif from './whatif.js';
 import { $, h, svg, seg, swatch, dot, slider, check, choose, km, pct, ago } from './dom.js';
@@ -995,6 +997,7 @@ function renderLook() {
         }
         e.append(q);
       },
+      col = c => (t.tone ? toned(c, t.tone) : c) + a,
       own = t.pen === 1 ? null : t.ink;
     p('M0 0h120v62H0z', t.sea);
     if (t.pen)
@@ -1006,9 +1009,9 @@ function renderLook() {
       );
     else p('M8 70 22 38 40 30 52 12 80 8 104 20 130 14V70z', t.shoal);
     p('M16 70 30 42 46 34 56 18 80 14 102 26 130 20V70z', t.land, t.coast);
-    p('M30 42 46 34 60 40 62 70H18z', '#c98276' + a, own);
-    p('M46 34 56 18 80 14 86 36 60 40z', '#86b07a' + a, own);
-    p('M80 14 102 26 130 20V70H62L60 40 86 36z', '#7596c2' + a, own);
+    p('M30 42 46 34 60 40 62 70H18z', col('#c98276'), own);
+    p('M46 34 56 18 80 14 86 36 60 40z', col('#86b07a'), own);
+    p('M80 14 102 26 130 20V70H62L60 40 86 36z', col('#7596c2'), own);
     if (t.pen === 1) p('M46 34 60 40 62 70M60 40 86 36 80 14', '', t.ink, 1.5, '.1 3.2');
     if (t.pen) {
       for (const [x, y] of [
@@ -1102,7 +1105,7 @@ function renderLook() {
 function legend() {
   const e = $('#legend'),
     on = app.look.mode > 0 && app.look.legend,
-    rows = on ? legendRows(calc()) : [];
+    rows = on ? legendRows(calc(), app.theme().tone) : [];
   e.hidden = !rows.length || (small() && !panel.hidden);
   e.replaceChildren(
     ...rows.map(r =>
@@ -1150,6 +1153,7 @@ function renderTime() {
   );
   $('#chips [aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   $('#wname').textContent = M.world.name;
+  $('#delS').disabled = M.world.scenes.length < 2;
 }
 const stopPlay = () => {
   clearInterval(playing);
@@ -1291,20 +1295,44 @@ function momentDialog(id) {
           {
             class: 'btn warn',
             type: 'button',
-            onclick: e => {
-              if (e.target.dataset.sure) {
-                close();
-                app.removeScene(id);
-              } else {
-                e.target.dataset.sure = 1;
-                e.target.textContent = 'Really delete it?';
-              }
-            },
+            onclick: () => removeDialog(id),
           },
-          'Delete',
+          'Remove',
         ),
     ),
   );
+}
+function removeDialog(id) {
+  const s = M.world.scenes.find(x => x.id === id);
+  if (!s || M.world.scenes.length < 2) return;
+  stopPlay();
+  const keep = h('button', { class: 'btn', type: 'button', onclick: close }, 'Keep it');
+  dialog(
+    `Remove ${s.label}?`,
+    h('p', {
+      text: `“${s.title}” disappears from the timeline${s.preset && !s.edited ? '' : ', with everything you changed in it'}. You can’t undo this.`,
+    }),
+    h(
+      'div',
+      { class: 'acts' },
+      h(
+        'button',
+        {
+          id: 'delY',
+          class: 'btn go',
+          type: 'button',
+          onclick: () => {
+            close();
+            app.removeScene(id);
+            toast(`Removed ${s.label}.`);
+          },
+        },
+        'Remove',
+      ),
+      keep,
+    ),
+  );
+  keep.focus();
 }
 function addMoment() {
   const s = app.duplicate();
@@ -1443,7 +1471,7 @@ async function worldsDialog() {
     h(
       'div',
       { class: 'acts' },
-      h('button', { class: 'btn', type: 'button', onclick: () => $('#file').click() }, 'Open a world file'),
+      h('button', { class: 'btn', type: 'button', onclick: () => importDialog() }, 'Import a file'),
     ),
   );
   await app.store.save();
@@ -1504,17 +1532,72 @@ async function worldsDialog() {
       : [h('p', { text: 'Nothing saved yet. Your first change saves this world by itself.' })]),
   );
 }
+/* ---------- import ---------- */
+const pickFile = () => $('#file').click();
+function importDialog(problem) {
+  dialog(
+    'Import',
+    problem && h('p', { class: 'oops', role: 'alert', text: problem }),
+    h(
+      'button',
+      { id: 'impf', class: 'dropzone', type: 'button', onclick: pickFile },
+      h('b', { text: 'Choose a file' }),
+      h('span', { text: 'or drop one on the map' }),
+    ),
+    h('p', {
+      text: 'Opens what you saved with Export: a World file brings back a whole world with its timeline, Shapes bring back one moment.',
+    }),
+    h('p', {
+      text: 'Maps from elsewhere work too, as long as they are GeoJSON files. The world you have open stays saved.',
+    }),
+  );
+  $('#impf').focus();
+}
 async function importFile(f) {
   try {
-    const w = checkImport(JSON.parse(await f.text()));
-    await app.openWorld(w);
+    if (D.open && $('#impf')) $('#impf b').textContent = 'Reading ' + f.name;
+    await new Promise(r => setTimeout(r, 30));
+    const got = readFile(await f.text(), f.name);
+    if (got.kind === 'shapes') {
+      if (app.shapesFit(got)) shapesDialog(got);
+      else await openShapes(got);
+      return;
+    }
+    await app.openWorld(got.world);
     M.dirty = true;
     emit('saved');
     if (D.open) close();
-    toast(`Opened ${w.name}.`);
+    toast(`Opened ${got.world.name}.`);
   } catch (e) {
-    toast(e instanceof SyntaxError ? 'That file is not a world saved from this editor.' : e.message);
+    console.warn(e);
+    importDialog(e?.message || 'That file could not be opened.');
   }
+}
+async function openShapes(got) {
+  const w = await app.openShapes(got);
+  if (D.open) close();
+  toast(`Opened ${w.name} as a new world.`);
+}
+function shapesDialog(got) {
+  const m = got.extra?.moment;
+  dialog(
+    m?.label ? `Import ${m.label}` : 'Import this map',
+    h('p', { text: `${got.filename} holds ${got.list.length.toLocaleString('en')} provinces.` }),
+    h(
+      'div',
+      { class: 'grid2' },
+      big('Add to the timeline', `As a new moment in ${M.world.name}, next to the one you see now`, () => {
+        const s = app.addShapes(got);
+        close();
+        app.flyShapes();
+        toast(`Added ${s.label} to the timeline.`);
+      }),
+      big('Open as a new world', 'With only this moment. The world you have open stays saved', () =>
+        openShapes(got).catch(fail),
+      ),
+    ),
+  );
+  $('.big', D).focus();
 }
 
 function exportDialog() {
@@ -1603,14 +1686,19 @@ function exportDialog() {
       ),
       big(
         'Shapes',
-        'GeoJSON of all provinces with country and sphere',
+        'GeoJSON of this moment, for other programs or to import here again',
         run('', () => saveFile(name + '-geo.json', geojson())),
       ),
       big(
         'World file',
-        'Everything, to open here again or keep as a backup',
+        'Every moment in one file, to import here again or keep as a backup',
         run('', () => saveFile(slug(M.world.name) + '-world.json', JSON.stringify(app.store.worldJSON()))),
       ),
+    ),
+    h(
+      'div',
+      { class: 'acts' },
+      h('button', { class: 'btn', type: 'button', onclick: () => importDialog() }, 'Import a file'),
     ),
   );
 }
@@ -1857,11 +1945,13 @@ export function initUI(a) {
   $('#undo').onclick = undo;
   $('#redo').onclick = redo;
   $('#help').onclick = help;
+  $('#import').onclick = () => importDialog();
   $('#export').onclick = exportDialog;
   $('#world').onclick = worldsDialog;
   $('#whatif').onclick = whatIfDialog;
   $('#play').onclick = play;
   $('#addS').onclick = addMoment;
+  $('#delS').onclick = () => removeDialog(M.world.cur);
   $('#zin').onclick = () => zoomBy(1.7);
   $('#zout').onclick = () => zoomBy(1 / 1.7);
   $('#globe').onclick = () => app.setLook({ proj: (app.look.proj + 1) % 3 });

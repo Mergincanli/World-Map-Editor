@@ -1,6 +1,6 @@
 // Saving. Every change goes to this browser at once (IndexedDB) and, where the page may use it,
 // to the artifact's own database so the same worlds open on other devices.
-import { M, stash, uid } from './model.js';
+import { M, stash } from './model.js';
 
 const mem = new Map();
 let idb = null,
@@ -238,9 +238,4 @@ export async function remove(id) {
 export const remoteNewer = w => {
   const r = remote.get(w.id);
   return !!r && r.saved > (w.saved || 0);
-};
-export const checkImport = w => {
-  if (!w || w.app !== 'world-map-editor' || !Array.isArray(w.scenes) || !w.base)
-    throw new Error('That file is not a world saved from this editor.');
-  return { ...w, id: uid() };
 };
